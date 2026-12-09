@@ -5,18 +5,23 @@ RLU = {
     version = "v4.0.5",
     Modules = {},
     LoadedModules = {},
-    events = {},
-    timers = {},
     initialized = {},
     isInitialized = false,
 }
 
 _G["RLU"] = RLU
 
-RLU.eventFrame = CreateFrame("Frame")
-RLU.eventFrame:SetScript("OnEvent", function(_, event, ...)
-    RLU:FireEvent(event, ...)
-end)
+-- Event and timer ownership belongs to RGX-Framework. RLU keeps its small
+-- public surface as thin delegates so existing modules keep their callback
+-- signatures and stable IDs without a second dispatcher or timer frame.
+local RGX = _G.RGXFramework
+
+local function Framework()
+    if not RGX then
+        RLU:PrintError("RGX-Framework is required for event and timer ownership")
+    end
+    return RGX
+end
 
 function RLU:GetPrefix()
     return "|TInterface\\AddOns\\ReputationLevelUp\\media\\Textures\\icon:16:16|t |cff3bbc00[RLU]|r"
@@ -61,102 +66,42 @@ function RLU:RegisterModule(module, key)
 end
 
 function RLU:RegisterEvent(event, callback, id)
-    id = id or "core"
-
-    if not self.events[event] then
-        self.events[event] = {}
-        self.eventFrame:RegisterEvent(event)
-    end
-
-    self.events[event][id] = callback
+    local framework = Framework()
+    if not framework then return false end
+    return framework:RegisterEvent(event, callback, id or "core", self)
 end
 
 function RLU:UnregisterEvent(event, id)
-    id = id or "core"
-
-    if not self.events[event] then
-        return
-    end
-
-    self.events[event][id] = nil
-    if not next(self.events[event]) then
-        self.eventFrame:UnregisterEvent(event)
-        self.events[event] = nil
-    end
+    local framework = Framework()
+    if not framework then return false end
+    return framework:UnregisterEvent(event, id or "core")
 end
 
 function RLU:FireEvent(event, ...)
-    local callbacks = self.events[event]
-    if not callbacks then
-        return
-    end
+    local framework = Framework()
+    if not framework then return end
+    return framework:FireEvent(event, ...)
+end
 
-    local queue = {}
-    for id, callback in pairs(callbacks) do
-        queue[#queue + 1] = { id = id, callback = callback }
-    end
-
-    for _, entry in ipairs(queue) do
-        local ok, err = pcall(entry.callback, event, ...)
-        if not ok then
-            self:PrintError("Event failure for " .. tostring(event) .. " (" .. tostring(entry.id) .. "): " .. tostring(err))
-        end
-    end
+function RLU:After(duration, callback)
+    local framework = Framework()
+    if not framework then return nil end
+    return framework:After(duration, callback)
 end
 
 function RLU:CreateTimer(duration, callback, repeating)
-    local timer = {
-        duration = duration,
-        callback = callback,
-        repeating = repeating,
-        elapsed = 0,
-        active = true,
-    }
-
-    self.timers[#self.timers + 1] = timer
-
-    if not self.timerFrame then
-        self.timerFrame = CreateFrame("Frame")
-        self.timerFrame:SetScript("OnUpdate", function(_, elapsed)
-            RLU:UpdateTimers(elapsed)
-        end)
+    local framework = Framework()
+    if not framework then return nil end
+    if repeating then
+        return framework:Every(duration, callback)
     end
-
-    return timer
-end
-
-function RLU:UpdateTimers(elapsed)
-    for index = #self.timers, 1, -1 do
-        local timer = self.timers[index]
-        if timer.active then
-            timer.elapsed = timer.elapsed + elapsed
-            if timer.elapsed >= timer.duration then
-                local ok, err = pcall(timer.callback)
-                if not ok then
-                    self:PrintError("Timer failure: " .. tostring(err))
-                end
-
-                if timer.repeating then
-                    timer.elapsed = 0
-                else
-                    table.remove(self.timers, index)
-                end
-            end
-        else
-            table.remove(self.timers, index)
-        end
-    end
-
-    if #self.timers == 0 and self.timerFrame then
-        self.timerFrame:SetScript("OnUpdate", nil)
-        self.timerFrame = nil
-    end
+    return framework:After(duration, callback)
 end
 
 function RLU:CancelTimer(timer)
-    if timer then
-        timer.active = false
-    end
+    local framework = Framework()
+    if not framework then return false end
+    return framework:CancelTimer(timer)
 end
 
 function RLU:RegisterSlashCommand(commands, callback)

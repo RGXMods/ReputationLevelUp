@@ -53,7 +53,7 @@ function Reputation:OnUpdateFaction()
     end
 
     self.pendingScan = true
-    C_Timer.After(REPUTATION_SCAN_DELAY, function()
+    RLU:After(REPUTATION_SCAN_DELAY, function()
         self.pendingScan = false
         self:CheckReputationChanges()
     end)
